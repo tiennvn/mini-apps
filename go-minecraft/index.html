@@ -207,6 +207,7 @@ kbd{
 .review-table tr.r-skip td:last-child, .review-table tr.r-failed td:last-child{color:var(--bad); font-weight:900}
 .must-redo{background:#fff3e0; border:4px solid #e67e22; color:#7a3300; padding:12px 16px; margin:0 0 16px; font-size:18px; font-weight:700}
 .wrongs{margin:0; padding-left:18px}
+.round + .round{margin-top:6px}
 .wrongs li{font-family:Consolas, monospace; font-size:17px}
 .d-ok{color:#2e7d32} .d-bad{color:#fff; background:#e67e22; border-radius:2px} .d-miss{color:#8a7a55; background:#f3ecd6}
 .filter{display:flex; gap:8px; flex-wrap:wrap; margin:6px 0}
@@ -575,8 +576,21 @@ function norm(s){ return s.normalize('NFC').replace(/\s+/g, ' ').trim(); }
 function eqChar(a, b){
   return settings.caseSens ? a === b : a.toLocaleLowerCase('vi') === b.toLocaleLowerCase('vi');
 }
+// Tách từng ký tự thành chữ cái không dấu thanh + (các) dấu thanh của cả tiếng chứa nó
+function toneParts(s){
+  return s.split(/(\p{L}+)/u).flatMap(part => {
+    const tones = (part.normalize('NFD').match(TONE_RE) || []).join('');
+    return part.split('').map(c => ({ base: c.normalize('NFD').replace(TONE_RE, '').normalize('NFC'), tones }));
+  });
+}
+// Từng ký tự bé gõ đúng hay sai. Chấp nhận cả hai cách đặt dấu thanh (thủy và thuỷ)
+function matchChars(typed, target){
+  const a = toneParts(typed), b = toneParts(target);
+  return a.map((x, i) => i < b.length &&
+    (eqChar(typed[i], target[i]) || (x.tones === b[i].tones && eqChar(x.base, b[i].base))));
+}
 function same(a, b){
-  return settings.caseSens ? a === b : a.toLocaleLowerCase('vi') === b.toLocaleLowerCase('vi');
+  return a.length === b.length && matchChars(a, b).every(Boolean);
 }
 function shuffle(arr){
   const a = arr.slice();
@@ -834,7 +848,7 @@ function readSettings(){
   settings.count = parseInt($('count').value, 10) || 10;
   settings.category = $('category').value;
   const r = parseFloat($('rewardPerWord').value);
-  settings.rewardPerWord = Number.isFinite(r) && r >= 0 ? r : 1;
+  settings.rewardPerWord = Number.isFinite(r) && r > 0 ? r : 0; // để trống = tắt thưởng, giống dòng ví dụ
   settings.rewardFirstOnly = $('rewardFirstOnly').checked;
   updateRewardPreview();
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
@@ -844,6 +858,9 @@ function readSettings(){
 let words = [], idx = 0, attempts = 0;
 let okFirst = 0, okLater = 0, wrongTotal = 0;
 let results = [], wrongTries = [], locked = false;
+// Kết quả mọi chữ của bài tính đến trước vòng gõ lại đang làm (null = đang ở vòng đầu).
+// Mỗi chữ: kết quả vòng đầu + again: [{status, wrong}] của từng lần gõ lại
+let allResults = null;
 let isRetry = false; // true = vòng "gõ lại chữ sai" (tự chọn)
 let isRedo = false;  // true = vòng bắt buộc gõ lại các chữ đã sai quá MAX_WRONG lần
 let carryReward = null; // thưởng của vòng chính, chờ bé gõ xong vòng bắt buộc
@@ -857,7 +874,7 @@ function saveSession(advanced){
   if (!words.length) return;
   // advanced = chữ hiện tại đã xong, đang chờ chuyển chữ: lưu như thể đã sang chữ tiếp
   const s = {
-    words, results, okFirst, okLater, wrongTotal, isRetry, isRedo, carryReward,
+    words, results, allResults, okFirst, okLater, wrongTotal, isRetry, isRedo, carryReward,
     idx: advanced ? idx + 1 : idx,
     attempts: advanced ? 0 : attempts,
     wrongTries: advanced ? [] : wrongTries,
@@ -878,6 +895,7 @@ function resumeSession(){
   Object.assign(settings, s.settings || {});
   renderGuides();
   words = s.words; idx = s.idx || 0; results = s.results;
+  allResults = Array.isArray(s.allResults) ? s.allResults : null; // bài lưu từ bản cũ chưa có mục này
   okFirst = s.okFirst || 0; okLater = s.okLater || 0; wrongTotal = s.wrongTotal || 0;
   isRetry = !!s.isRetry; isRedo = !!s.isRedo;
   carryReward = typeof s.carryReward === 'number' ? s.carryReward : null;
@@ -907,7 +925,7 @@ function showSetup(){
   clearInterval(timerId); clearTimeout(pendingId);
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   clearSession();
-  words = []; isRetry = false; isRedo = false; carryReward = null;
+  words = []; allResults = null; isRetry = false; isRedo = false; carryReward = null;
   document.body.classList.remove('playing');
   $('game').hidden = true; $('result').hidden = true; $('setup').hidden = false;
   refreshSetup();
@@ -933,7 +951,7 @@ function startGame(){
     n = pool.length;
   }
   words = shuffle(pool).slice(0, n);
-  idx = 0; okFirst = 0; okLater = 0; wrongTotal = 0; results = []; locked = false; isRetry = false; isRedo = false; carryReward = null;
+  idx = 0; okFirst = 0; okLater = 0; wrongTotal = 0; results = []; allResults = null; locked = false; isRetry = false; isRedo = false; carryReward = null;
   startTime = Date.now();
 
   enterGame();
@@ -943,6 +961,7 @@ function startGame(){
 function startRetry(){
   const again = results.filter(r => r.status !== 'first').map(r => r.w);
   if (!again.length) return;
+  allResults = mergedResults();
   words = shuffle(again);
   idx = 0; okFirst = 0; okLater = 0; wrongTotal = 0; results = []; locked = false; isRetry = true; isRedo = false; carryReward = null;
   startTime = Date.now();
@@ -954,6 +973,7 @@ function startRedo(){
   const again = results.filter(r => r.status === 'failed').map(r => r.w);
   if (!again.length) return;
   carryReward = isRetry ? null : rewardEarned();
+  allResults = mergedResults();
   words = shuffle(again);
   idx = 0; okFirst = 0; okLater = 0; wrongTotal = 0; results = []; locked = false; isRetry = false; isRedo = true;
   startTime = Date.now();
@@ -1036,11 +1056,12 @@ function updateCharView(markMissing){
   const view = $('charView');
   view.textContent = '';
   const len = Math.max(target.length, typed.length);
+  const oks = matchChars(typed, target);
 
   for (let i = 0; i < len; i++){
     const span = document.createElement('span');
     if (i < typed.length){
-      const ok = i < target.length && eqChar(typed[i], target[i]);
+      const ok = oks[i];
       span.className = ok ? 'c-ok' : 'c-bad';
       span.textContent = typed[i];
     } else {
@@ -1053,8 +1074,9 @@ function updateCharView(markMissing){
 
 // Giải thích cụ thể chỗ sai: gõ sai ký tự, còn thiếu, hay gõ thừa
 function explainMistake(typed, target){
+  const oks = matchChars(typed, target);
   let i = 0;
-  while (i < typed.length && i < target.length && eqChar(typed[i], target[i])) i++;
+  while (oks[i]) i++;
   const showCh = ch => ch === ' ' ? 'dấu cách' : `“${ch}”`;
   if (i === typed.length){ // gõ đúng hết phần đã gõ, nhưng còn thiếu
     const missing = target.slice(i);
@@ -1156,10 +1178,11 @@ function nextWord(){
 function diffHTML(typed, target){
   let html = '';
   const len = Math.max(typed.length, target.length);
+  const oks = matchChars(typed, target);
   for (let i = 0; i < len; i++){
     if (i >= typed.length) html += `<span class="d-miss">${esc(target[i])}</span>`;
     else {
-      const ok = i < target.length && eqChar(typed[i], target[i]);
+      const ok = oks[i];
       const ch = typed[i] === ' ' ? '␣' : typed[i];
       html += `<span class="${ok ? 'd-ok' : 'd-bad'}">${esc(ok ? typed[i] : ch)}</span>`;
     }
@@ -1172,16 +1195,44 @@ const STATUS_TEXT = {
   skip:  r => '⏭ Bỏ qua',
   failed: r => `⛔ Sai ${r.wrong.length} lần – phải gõ lại`
 };
+// Gộp vòng vừa xong vào kết quả chung: đủ mọi chữ của bài, theo thứ tự ban đầu
+function mergedResults(){
+  if (!allResults) return results.map(r => ({ ...r, again: [] }));
+  return allResults.map(r => {
+    const x = results.find(x => x.w === r.w);
+    return x ? { ...r, again: [...r.again, { status: x.status, wrong: x.wrong }] } : r;
+  });
+}
+const isOk = status => status === 'first' || status === 'later';
+// Vd: "✅ Sai 5 lần, gõ lại đã đúng"
+function statusText(r){
+  const n = r.again.length, last = r.again[n - 1];
+  if (!last) return STATUS_TEXT[r.status](r);
+  const before = r.status === 'later' ? `Đúng sau ${r.wrong.length} lần sai`
+    : [r.wrong.length ? `Sai ${r.wrong.length} lần` : '', r.status === 'skip' ? 'Bỏ qua' : ''].filter(Boolean).join(', ');
+  const after = {
+    first: 'đã đúng',
+    later: `đã đúng (sau ${last.wrong.length} lần sai)`,
+    skip: 'thì bỏ qua',
+    failed: `vẫn sai ${last.wrong.length} lần – phải gõ lại`
+  }[last.status];
+  return `${isOk(last.status) ? '✅' : last.status === 'skip' ? '⏭' : '⛔'} ${before}, gõ lại${n > 1 ? ' lần ' + n : ''} ${after}`;
+}
+function wrongsHTML(x, w){
+  return x.wrong.length
+    ? `<ol class="wrongs">${x.wrong.map(t => `<li>${diffHTML(t, w)}</li>`).join('')}</ol>`
+    : (x.status === 'first' ? '—' : '<i>(chưa gõ)</i>');
+}
 function reviewRows(filter){
-  return results.map((r, i) => ({ r, i })).filter(({ r }) => filter === 'all' || (filter === 'wrong' ? r.status !== 'first' : r.status === filter))
+  return mergedResults().map((r, i) => ({ r, i })).filter(({ r }) => filter === 'all' || r.status !== 'first')
     .map(({ r, i }) => `
-      <tr class="r-${r.status}">
+      <tr class="r-${r.again.length ? (isOk(r.again.at(-1).status) ? 'first' : r.again.at(-1).status) : r.status}">
         <td>${i + 1}</td>
         <td>${iconTag(r.w, 'mini-icon')}<b>${esc(r.w)}</b><br><small>Cách gõ: ${esc(keysFor(r.w, settings.typeMode).map(k => k.t).join(''))}</small></td>
-        <td>${r.wrong.length
-          ? `<ol class="wrongs">${r.wrong.map(t => `<li>${diffHTML(t, r.w)}</li>`).join('')}</ol>`
-          : (r.status === 'first' ? '—' : '<i>(chưa gõ)</i>')}</td>
-        <td>${STATUS_TEXT[r.status](r)}</td>
+        <td>${r.again.length
+          ? [r, ...r.again].map((x, k) => `<div class="round"><small>${k ? 'Gõ lại lần ' + k : 'Lần đầu'}:</small> ${x.status === 'first' ? 'đúng ngay' : wrongsHTML(x, r.w)}</div>`).join('')
+          : wrongsHTML(r, r.w)}</td>
+        <td>${statusText(r)}</td>
       </tr>`).join('') || `<tr><td colspan="4">Không có chữ nào ở mục này. 🎉</td></tr>`;
 }
 function finish(){
@@ -1194,6 +1245,7 @@ function finish(){
   const elapsed = Math.floor((Date.now() - startTime) / 1000);
   const hasWrong = results.some(r => r.status !== 'first');
   const wrongCount = results.filter(r => r.status !== 'first').length;
+  const onlyWrong = hasWrong && !isRetry && !isRedo; // sau vòng gõ lại thì hiện sẵn tất cả các chữ
   const rate = rewardRate();
   const failed = results.filter(r => r.status === 'failed');
   const mustRedo = failed.length > 0;
@@ -1227,12 +1279,12 @@ function finish(){
       <div class="review">
         <b>📋 Xem lại từng chữ</b> <small>(chữ <span class="d-bad">tô cam</span> = gõ sai, chữ <span class="d-miss">nhạt</span> = còn thiếu)</small>
         <div class="filter">
-          <button class="small ghost ${hasWrong ? 'on' : ''}" data-f="wrong">Chữ gõ sai</button>
-          <button class="small ghost ${hasWrong ? '' : 'on'}" data-f="all">Tất cả</button>
+          <button class="small ghost ${onlyWrong ? 'on' : ''}" data-f="wrong">Chữ gõ sai</button>
+          <button class="small ghost ${onlyWrong ? '' : 'on'}" data-f="all">Tất cả</button>
         </div>
         <table class="review-table">
           <thead><tr><th>#</th><th>Chữ mẫu</th><th>Những lần bé gõ sai</th><th>Kết quả</th></tr></thead>
-          <tbody id="reviewBody">${reviewRows(hasWrong ? 'wrong' : 'all')}</tbody>
+          <tbody id="reviewBody">${reviewRows(onlyWrong ? 'wrong' : 'all')}</tbody>
         </table>
       </div>
       <div class="result-actions">

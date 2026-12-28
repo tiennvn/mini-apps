@@ -950,10 +950,12 @@ function pool(){
   return out;
 }
 // kind: "main" (vòng chính), "retry" (tự chọn gõ lại chữ sai), "redo" (bắt buộc)
-function newRun(items,kind,carry=null){
+// carry: phần thưởng vòng chính chờ gõ xong vòng bắt buộc (null: không có gì để nhận thêm)
+// all: kết quả mọi chữ của bài trước vòng gõ lại này, mỗi chữ có again: [{status, wrong}] của từng lần gõ lại
+function newRun(items,kind,carry=null,all=null){
   const list=[...items];
   for(let i=list.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[list[i],list[j]]=[list[j],list[i]]}
-  me().l1.run={items:list,kind,carry,lv:me().l1.level,i:0,tries:[],results:[],ms:0};save();openRun();
+  me().l1.run={items:list,kind,carry,all,lv:me().l1.level,i:0,tries:[],results:[],ms:0};save();openRun();
 }
 function openRun(){
   show("word");$("wguide").append($("dau"));$("dau").hidden=false;dauToggle();
@@ -1013,16 +1015,35 @@ function wCheck(){
   feed(rawTelex?"Hình như Unikey/EVKey đang tắt. Bật chế độ V rồi gõ lại nhé.":"❌ Chưa đúng. Nhìn chỗ tô màu, sửa lại rồi nhấn Enter."+(r.kind!=="redo"?` (Sai ${r.tries.length}/${MAX_WRONG} lần)`:""),"bad");
   save();wStats();
 }
+// Gộp vòng vừa xong vào kết quả chung: đủ mọi chữ của bài, theo thứ tự ban đầu
+function mergedResults(r){
+  if(!r.all)return r.results.map(x=>({...x,again:[]})); // vòng chính, hoặc bài lưu từ bản cũ
+  return r.all.map(x=>{const y=r.results.find(y=>y.text===x.text);return y?{...x,again:[...x.again,{status:y.status,wrong:y.wrong}]}:x});
+}
+// Vd: "✅ Sai 5 lần, gõ lại đã đúng"
+function statusText(x){
+  const n=x.again.length,y=x.again[n-1],k=x.wrong.length;
+  if(!y)return {first:"✅ Đúng ngay",later:`🟡 Đúng sau ${k} lần sai`,skip:"⏭ Bỏ qua",failed:"⛔ Phải gõ lại"}[x.status];
+  const before=x.status==="later"?`Đúng sau ${k} lần sai`:[k?`Sai ${k} lần`:"",x.status==="skip"?"Bỏ qua":""].filter(Boolean).join(", ");
+  const [icon,after]={first:["✅","đã đúng"],later:["✅",`đã đúng (sau ${y.wrong.length} lần sai)`],skip:["⏭","thì bỏ qua"],failed:["⛔",`vẫn sai ${y.wrong.length} lần, phải gõ lại`]}[y.status];
+  return `${icon} ${before}, gõ lại${n>1?" lần "+n:""} ${after}`;
+}
+function wrongList(wrong,text){
+  const ol=document.createElement("ol");ol.className="wrongs";
+  wrong.forEach(t=>{const li=document.createElement("li");li.append(...diff(t,text,true));ol.append(li)});
+  return ol;
+}
 function wFinish(){
   const r=run(),d=me(),total=r.results.length;
   const first=r.results.filter(x=>x.status==="first").length,wrong=r.results.reduce((a,x)=>a+x.wrong.length,0);
   const failed=r.results.filter(x=>x.status==="failed"),missed=r.results.filter(x=>x.status!=="first");
   const must=failed.length>0,secs=Math.round(r.ms/1000);
   const earned=r.kind==="main"?reward(r):r.kind==="redo"?r.carry:0;
-  // Ghi lịch sử một lần cho vòng chính; vòng bắt buộc bổ sung phần thưởng cho lần đó
+  // Ghi lịch sử một lần cho vòng chính; vòng bắt buộc ngay sau đó bổ sung phần thưởng cho lần đó.
+  // Vòng bắt buộc sau vòng ôn lại không có carry, nên giữ nguyên phần thưởng đã ghi
   if(!r.logged){
     if(r.kind==="main")d.l1.runs.push({at:Date.now(),lv:r.lv,total,first,wrong,secs,reward:must?0:earned});
-    if(r.kind==="redo"&&!must&&d.l1.runs.length)d.l1.runs.at(-1).reward=r.carry||0;
+    if(r.kind==="redo"&&!must&&r.carry&&d.l1.runs.length)d.l1.runs.at(-1).reward=r.carry;
     r.logged=true;save();
   }
   const stars=first/total>=.9?3:first/total>=.6?2:1;
@@ -1031,17 +1052,23 @@ function wFinish(){
     ${earned?`<p>🎮 <b>${earned} phút</b> chơi game${must?" (nhận sau khi gõ lại xong các chữ khó)":""}</p>`:""}
     <div class="row" style="justify-content:center">${must?`<button class="pri" id="wredo">🔒 Gõ lại ${failed.length} chữ khó</button>`:`${missed.length?`<button id="wretry">🔁 Gõ lại ${missed.length} chữ sai</button>`:""}<button class="pri" id="wdone">Xong</button>`}</div></div>
     <h3>📋 Xem lại từng chữ</h3><div class="tbl"><table><thead><tr><th>Chữ mẫu</th><th>Những lần bé gõ sai</th><th>Kết quả</th></tr></thead><tbody id="wrows"></tbody></table></div>`;
-  r.results.forEach(x=>{
+  const all=mergedResults(r);
+  all.forEach(x=>{
     const tr=$("wrows").insertRow(),a=tr.insertCell(),b=tr.insertCell();
     a.textContent=x.pic+" "+x.text;
-    if(x.wrong.length){const ol=document.createElement("ol");ol.className="wrongs";x.wrong.forEach(t=>{const li=document.createElement("li");li.append(...diff(t,x.text,true));ol.append(li)});b.append(ol)}else b.textContent="—";
-    tr.insertCell().textContent={first:"✅ Đúng ngay",later:`🟡 Đúng sau ${x.wrong.length} lần sai`,skip:"⏭ Bỏ qua",failed:"⛔ Phải gõ lại"}[x.status];
+    if(x.again.length)[x,...x.again].forEach((y,k)=>{
+      const div=document.createElement("div"),tag=document.createElement("small");
+      tag.textContent=(k?`Gõ lại lần ${k}`:"Lần đầu")+": ";
+      div.append(tag,y.wrong.length?wrongList(y.wrong,x.text):y.status==="first"?"đúng ngay":"(chưa gõ)");b.append(div);
+    });
+    else b.append(x.wrong.length?wrongList(x.wrong,x.text):"—");
+    tr.insertCell().textContent=statusText(x);
   });
   show("wres");[523,659,784].forEach((f,i)=>setTimeout(()=>beep(f,.2),i*130));
   const pick=list=>list.map(({text,pic})=>({text,pic}));
-  if(must)$("wredo").onclick=()=>newRun(pick(failed),"redo",earned);
+  if(must)$("wredo").onclick=()=>newRun(pick(failed),"redo",r.kind==="main"?earned:null,all);
   else{
-    if(missed.length)$("wretry").onclick=()=>newRun(pick(missed),"retry");
+    if(missed.length)$("wretry").onclick=()=>newRun(pick(missed),"retry",null,all);
     $("wdone").onclick=()=>{delete me().l1.run;save();home()};
   }
 }
