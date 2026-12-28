@@ -576,18 +576,24 @@ function norm(s){ return s.normalize('NFC').replace(/\s+/g, ' ').trim(); }
 function eqChar(a, b){
   return settings.caseSens ? a === b : a.toLocaleLowerCase('vi') === b.toLocaleLowerCase('vi');
 }
-// Tách từng ký tự thành chữ cái không dấu thanh + (các) dấu thanh của cả tiếng chứa nó
+// Tiếng kết thúc bằng oa, oe, uy có hai cách đặt dấu thanh (hòa/hoà, khỏe/khoẻ, thủy/thuỷ).
+// Không tính "quy" (u thuộc về "qu"), cũng không tính khi còn chữ phía sau (hoàn)
+const TONE_PAIR = /(?:oa|oe|(?<!q)uy)$/;
+// Tách từng ký tự thành chữ cái không dấu thanh + (các) dấu thanh của cả tiếng + có nằm trong cặp trên không
 function toneParts(s){
   return s.split(/(\p{L}+)/u).flatMap(part => {
     const tones = (part.normalize('NFD').match(TONE_RE) || []).join('');
-    return part.split('').map(c => ({ base: c.normalize('NFD').replace(TONE_RE, '').normalize('NFC'), tones }));
+    const bases = part.split('').map(c => c.normalize('NFD').replace(TONE_RE, '').normalize('NFC'));
+    const hasPair = TONE_PAIR.test(bases.join('').toLocaleLowerCase('vi'));
+    return bases.map((base, i) => ({ base, tones, inPair: hasPair && i >= bases.length - 2 }));
   });
 }
-// Từng ký tự bé gõ đúng hay sai. Chấp nhận cả hai cách đặt dấu thanh (thủy và thuỷ)
+// Từng ký tự bé gõ đúng hay sai. Chỉ chấp nhận dấu thanh đặt khác chỗ trong cặp oa, oe, uy ở cuối tiếng
 function matchChars(typed, target){
   const a = toneParts(typed), b = toneParts(target);
   return a.map((x, i) => i < b.length &&
-    (eqChar(typed[i], target[i]) || (x.tones === b[i].tones && eqChar(x.base, b[i].base))));
+    (eqChar(typed[i], target[i]) ||
+     (x.inPair && b[i].inPair && x.tones === b[i].tones && eqChar(x.base, b[i].base))));
 }
 function same(a, b){
   return a.length === b.length && matchChars(a, b).every(Boolean);
