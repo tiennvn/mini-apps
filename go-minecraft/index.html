@@ -578,7 +578,7 @@ function eqChar(a, b){
 }
 // Tiếng kết thúc bằng oa, oe, uy có hai cách đặt dấu thanh (hòa/hoà, khỏe/khoẻ, thủy/thuỷ).
 // Không tính "quy" (u thuộc về "qu"), cũng không tính khi còn chữ phía sau (hoàn)
-const TONE_PAIR = /(?:oa|oe|(?<!q)uy)$/;
+const TONE_PAIR = /(?:o[ae]|(?:^|[^q])uy)$/;
 // Tách từng ký tự thành chữ cái không dấu thanh + (các) dấu thanh của cả tiếng + có nằm trong cặp trên không
 function toneParts(s){
   return s.split(/(\p{L}+)/u).flatMap(part => {
@@ -1209,6 +1209,7 @@ function mergedResults(){
     return x ? { ...r, again: [...r.again, { status: x.status, wrong: x.wrong }] } : r;
   });
 }
+const lastStatus = r => r.again.length ? r.again[r.again.length - 1].status : r.status;
 const isOk = status => status === 'first' || status === 'later';
 // Vd: "✅ Sai 5 lần, gõ lại đã đúng"
 function statusText(r){
@@ -1232,7 +1233,7 @@ function wrongsHTML(x, w){
 function reviewRows(filter){
   return mergedResults().map((r, i) => ({ r, i })).filter(({ r }) => filter === 'all' || r.status !== 'first')
     .map(({ r, i }) => `
-      <tr class="r-${r.again.length ? (isOk(r.again.at(-1).status) ? 'first' : r.again.at(-1).status) : r.status}">
+      <tr class="r-${r.again.length && isOk(lastStatus(r)) ? 'first' : lastStatus(r)}">
         <td>${i + 1}</td>
         <td>${iconTag(r.w, 'mini-icon')}<b>${esc(r.w)}</b><br><small>Cách gõ: ${esc(keysFor(r.w, settings.typeMode).map(k => k.t).join(''))}</small></td>
         <td>${r.again.length
