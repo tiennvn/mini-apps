@@ -52,13 +52,14 @@ function cleanPaper(r){
   return ok?{id:r.id,hang:r.hang,phut:r.phut,dat:r.dat,de:r.de,tl:r.tl}:null;
 }
 function load(){
-  const s={bo:BANK.phienBan,hang:null,tour:{},hoc:{},vt:{},bai:null,kq:[]};
+  const s={bo:BANK.phienBan,hang:null,tour:{},hoc:{},lai:{},vt:{},bai:null,kq:[]};
   let raw={};
   try{const text=localStorage.getItem(KEY);try{raw=obj(JSON.parse(text))}catch(e){}}catch(e){saveFailed=true}
   if(typeof raw.hang==="string"&&Object.keys(CLASS).includes(raw.hang))s.hang=raw.hang;
   if(raw.bo!==s.bo)return s; // tiến độ của một bộ câu hỏi khác: số câu không còn chỉ cùng nội dung
   Object.keys(CLASS).forEach(h=>{if(obj(raw.tour)[h]===true)s.tour[h]=true});
   Object.keys(obj(raw.hoc)).forEach(so=>{if(Q[so]&&int(raw.hoc[so],1,Q[so].y.length))s.hoc[so]=raw.hoc[so]});
+  Object.keys(obj(raw.lai)).forEach(so=>{if(Q[so]&&raw.lai[so]===true&&!s.hoc[so])s.lai[so]=true}); // câu sai đã xóa để làm lại, chưa trả lời lại
   Object.keys(TOPIC).forEach(t=>{const so=obj(raw.vt)[t];if(Number.isInteger(so)&&Q[so]&&Q[so].chuDe===+t)s.vt[t]=so});
   const run=cleanPaper(raw.bai);
   if(run)s.bai=Object.assign(run,{o:int(raw.bai.o,0,run.de.length-1)?raw.bai.o:0});
@@ -197,16 +198,16 @@ function viewClasses(){
 }
 
 // ===== TRANG CHÍNH =====
-function progress(list){const done=list.filter(q=>store.hoc[q.so]),right=done.filter(q=>isRight(q.so,store.hoc[q.so])).length;return {all:list.length,done:done.length,right,wrong:done.length-right}}
+function progress(list){const done=list.filter(q=>store.hoc[q.so]),right=done.filter(q=>isRight(q.so,store.hoc[q.so])).length;return {all:list.length,done:done.length,right,wrong:done.length-right,again:list.filter(q=>store.lai[q.so]).length}}
 const meter=p=>`<div class="meter" aria-hidden="true"><i style="width:${p.right/p.all*100}%"></i><i style="width:${p.wrong/p.all*100}%"></i></div>`;
-const tally=p=>p.done?`Đã làm ${p.done}/${p.all}: đúng ${p.right}, sai ${p.wrong}`:`Chưa làm câu nào trong ${p.all} câu`;
+const tally=p=>(p.done?`Đã làm ${p.done}/${p.all}: đúng ${p.right}, sai ${p.wrong}`:`Chưa làm câu nào trong ${p.all} câu`)+(p.again?`, cần làm lại ${p.again}`:"");
 const remain=b=>Math.max(0,Math.min(b.phut*60,Math.ceil((b.id+b.phut*6e4-Date.now())/1000)));
 const runCard=b=>`<div class="box stack" style="border:3px solid var(--accent)"><h2>Bài thi hạng ${esc(b.hang)} đang làm</h2><p>Còn <b class="num" data-clock>${mmss(remain(b))}</b>. Đã trả lời ${b.tl.filter(Boolean).length}/${b.de.length} câu. Đồng hồ vẫn chạy khi bạn rời trang.</p><div class="row"><a class="btn pri" href="#dang-thi">Làm tiếp</a></div></div>`;
 // Cấu trúc cũ: bảng một dòng cho hạng đang học, hoặc đủ các hạng ở trang nguồn.
 const oldTable=list=>`<table><thead><tr><th scope="col">Hạng</th><th scope="col">Số câu</th><th scope="col">Phút</th><th scope="col">Đạt từ</th><th scope="col">Câu điểm liệt</th></tr></thead><tbody>${list.map(x=>`<tr${list.length>1&&x.ma===store.hang?' style="font-weight:700"':""}><td>${x.ma}</td><td>${x.cu.cau}</td><td>${x.cu.phut}${x.cu.phutThuCap?" *":""}</td><td>${x.cu.dat}</td><td>${RULES.cu.cauDiemLiet?1:0}</td></tr>`).join("")}</tbody></table>
   ${RULES.cu.cauDiemLiet?"<p>Trả lời sai câu điểm liệt là không đạt, dù đủ số câu đúng.</p>":""}${list.some(x=>x.cu.phutThuCap)?'<p class="soft">* Số phút này chỉ thấy ở nguồn thứ cấp, chưa xác nhận được ở bản chính thức.</p>':""}`;
 function viewHome(){
-  const h=cls(),p=progress(inClass(h)),toured=store.tour[h.ma]||p.done,last=store.kq[0];
+  const h=cls(),p=progress(inClass(h)),toured=store.tour[h.ma]||p.done||p.again,last=store.kq[0];
   const next=topicsOf(h).find(t=>progress(inTopic(h,t.so)).done<inTopic(h,t.so).length)||topicsOf(h)[0];
   app.innerHTML=`<div class="hero">${km(h.ma,"Hạng")}<div><h1 tabindex="-1">Ôn thi lý thuyết lái xe hạng ${h.ma}</h1><a class="btn" href="#hang">Đổi hạng</a></div></div>
   ${store.bai?runCard(store.bai):""}
@@ -247,7 +248,7 @@ function tourSteps(h){
     [`Đề thi hạng ${h.ma} ra sao?`,`<p>Cấu trúc áp dụng từ ${day(RULES.apDungTu)}:</p>${facts(h.cau,h.phut,h.dat)}${mixTable(h)}${mixNote(h)}
       <h2>Nếu thi trước ${day(RULES.apDungTu)}</h2><p>Khi đó vẫn là cấu trúc cũ:</p>${oldTable([h])}
       ${h.bo==="A1_A"&&RULES.mienA1A?`<p class="soft">Người dự thi hạng A1, A đã có giấy phép lái xe ô tô còn hiệu lực được miễn thi lý thuyết (${esc(RULES.mienA1A)}).</p>`:""}`],
-    ["Học với trang này thế nào?",`<ol class="steps"><li><b>Học từng chủ đề.</b> Chọn một ý, trang chấm ngay và chỉ ra đáp án đúng.</li><li><b>Làm lại câu sai.</b> Trong danh sách câu của mỗi chủ đề, câu sai có dấu ✗. Bấm “Làm lại các câu sai” để thử lại.</li><li><b>Thi thử khi đã học qua các chủ đề.</b> Đề ngẫu nhiên, có đồng hồ. Đáp án chỉ hiện sau khi nộp bài.</li><li><b>Xem lại từng câu trong kết quả.</b> Trang giữ ${KEEP} bài gần nhất.</li></ol>
+    ["Học với trang này thế nào?",`<ol class="steps"><li><b>Học từng chủ đề.</b> Chọn một ý, trang chấm ngay và chỉ ra đáp án đúng.</li><li><b>Làm lại câu sai.</b> Trong danh sách câu của mỗi chủ đề, câu sai có dấu ✗. Bấm “Làm lại các câu sai” để thử lại. Câu chưa làm lại xong có dấu ↻.</li><li><b>Thi thử khi đã học qua các chủ đề.</b> Đề ngẫu nhiên, có đồng hồ. Đáp án chỉ hiện sau khi nộp bài.</li><li><b>Xem lại từng câu trong kết quả.</b> Trang giữ ${KEEP} bài gần nhất.</li></ol>
       <p class="soft">Dùng máy tính: phím 1 đến 4 để chọn ý, phím mũi tên trái phải để chuyển câu. Phần giải thích từng câu sẽ được bổ sung sau. Tiến độ chỉ lưu trong trình duyệt này.</p>`],
     ["Điểm cần lưu ý",`<ul class="points">${points(h).map(x=>`<li>${x}</li>`).join("")}</ul>`],
     ["Trước khi bắt đầu",`<p>${newBank()}</p>${h.bo==="B_and_above"&&h.ma!=="B"?`<p>${esc(RULES.tuC1)}</p>`:""}<p>Trước ngày thi, hãy hỏi nơi đăng ký sát hạch xem có thay đổi gì không. Khi trang này khác văn bản chính thức thì theo văn bản chính thức.</p><p><a href="#nguon">Xem nguồn và ngày của dữ liệu</a></p>`]
@@ -299,18 +300,20 @@ function viewStudy(q){
     $("opts").innerHTML=options(q,a,a?"done":"ask");
     $("opts").querySelectorAll("[data-n]").forEach(b=>{b.onclick=()=>pick(+b.dataset.n)});
     $("fb").textContent=!a?"":isRight(q.so,a)?"✓ Đúng rồi.":`✗ Chưa đúng. Đáp án đúng là ý ${q.dung}.`;
-    $("after").innerHTML=a?why(q,a,false)+'<div class="row" style="margin-top:9px"><button id="again">Làm lại câu này</button></div>':"";
-    if(a)$("again").onclick=()=>{change(s=>{delete s.hoc[q.so]});paint();app.querySelector("h1").focus({preventScroll:true})};
     const p=progress(list);$("tally").textContent=tally(p);
-    $("grid").innerHTML=list.map(x=>{const c=store.hoc[x.so],r=c&&isRight(x.so,c);return `<button data-so="${x.so}" class="${!c?"open":r?"right":"wrong"}"${x===q?' aria-current="true"':""} aria-label="Câu ${x.so}, ${!c?"chưa làm":r?"đúng":"sai"}">${x.so}<small>${!c?"&nbsp;":r?"✓":"✗"}</small></button>`}).join("");
+    // Đi tới câu cần làm lại kế tiếp, tính từ câu đang xem và quay vòng về đầu chủ đề.
+    const nextAgain=()=>{const x=list.slice(at+1).concat(list.slice(0,at+1)).find(y=>store.lai[y.so]);if(x)swap("cau-"+x.so)};
+    $("after").innerHTML=a?why(q,a,false)+`<div class="row" style="margin-top:9px"><button id="again">Làm lại câu này</button>${p.again?`<button id="nextAgain">Câu cần làm lại tiếp theo (${p.again})</button>`:""}</div>`:"";
+    if(a)$("again").onclick=()=>{change(s=>{delete s.hoc[q.so];if(!isRight(q.so,a))s.lai[q.so]=true});paint();app.querySelector("h1").focus({preventScroll:true})};
+    if($("nextAgain"))$("nextAgain").onclick=nextAgain;
+    $("grid").innerHTML=list.map(x=>{const c=store.hoc[x.so],r=c&&isRight(x.so,c),l=store.lai[x.so];return `<button data-so="${x.so}" class="${l?"again":!c?"open":r?"right":"wrong"}"${x===q?' aria-current="true"':""} aria-label="Câu ${x.so}, ${l?"cần làm lại":!c?"chưa làm":r?"đúng":"sai"}">${x.so}<small>${l?"↻":!c?"&nbsp;":r?"✓":"✗"}</small></button>`}).join("");
     $("grid").querySelectorAll("button").forEach(b=>{b.onclick=()=>swap("cau-"+b.dataset.so)});
-    $("redo").innerHTML=(p.wrong?`<button id="redoWrong">Làm lại các câu sai (${p.wrong})</button>`:"")+(p.done?'<button id="redoAll">Học lại chủ đề từ đầu</button>':"");
-    const clear=only=>{const gone=list.filter(x=>store.hoc[x.so]&&(!only||!isRight(x.so,store.hoc[x.so])));change(s=>gone.forEach(x=>{delete s.hoc[x.so]}));swap("cau-"+gone[0].so)};
-    if(p.wrong)$("redoWrong").onclick=()=>clear(true);
-    if(p.done)$("redoAll").onclick=()=>ask("Học lại từ đầu?",`Xóa ${p.done} câu đã làm của chủ đề này. Các chủ đề khác và kết quả thi giữ nguyên.`,"Giữ lại","Xóa và học lại",()=>clear(false));
+    $("redo").innerHTML=(p.wrong+p.again?`<button id="redoWrong">Làm lại các câu sai (${p.wrong+p.again})</button>`:"")+(p.done+p.again?'<button id="redoAll">Học lại chủ đề từ đầu</button>':"");
+    if(p.wrong+p.again)$("redoWrong").onclick=()=>{change(s=>list.forEach(x=>{const c=s.hoc[x.so];if(c&&!isRight(x.so,c)){delete s.hoc[x.so];s.lai[x.so]=true}}));nextAgain()};
+    if(p.done+p.again)$("redoAll").onclick=()=>ask("Học lại từ đầu?",`Xóa ${p.done} câu đã làm của chủ đề này. Các chủ đề khác và kết quả thi giữ nguyên.`,"Giữ lại","Xóa và học lại",()=>{change(s=>list.forEach(x=>{delete s.hoc[x.so];delete s.lai[x.so]}));swap("cau-"+list[0].so)});
     if(fresh){const b=$("opts").querySelector(`[data-n="${a}"]`);b.focus({preventScroll:true});const r=$("after").getBoundingClientRect(),low=innerHeight-90;if(r.bottom>low)scrollBy(0,Math.min(r.bottom-low,Math.max(0,b.getBoundingClientRect().top-10)))}
   };
-  const pick=n=>{if(store.hoc[q.so]||n>q.y.length)return;change(s=>{s.hoc[q.so]=n});paint(true)};
+  const pick=n=>{if(store.hoc[q.so]||n>q.y.length)return;change(s=>{s.hoc[q.so]=n;delete s.lai[q.so]});paint(true)};
   wireDock(move);keys={pick,move};paint();showHere();
 }
 
@@ -332,22 +335,22 @@ function viewExam(){
   };
   if($("drop"))$("drop").onclick=()=>ask("Bỏ bài đang làm?","Bài này sẽ bị xóa, không chấm điểm và không lưu kết quả.","Giữ lại","Bỏ bài",()=>{change(s=>{if(s.bai&&s.bai.id===b.id)s.bai=null});route()});
 }
-// Nộp bài. Trả về mã kết quả; nếu thẻ khác đã nộp rồi thì mở kết quả mới nhất.
-function finish(){
+// Nộp đúng bài mà trang đang giữ: thẻ khác có thể đã nộp bài này và mở một bài mới.
+function finish(id){
   change(s=>{
-    const b=s.bai;if(!b)return;
+    const b=s.bai;if(!b||b.id!==id)return;
     const used=(Date.now()-b.id)/1000,limit=b.phut*60;
     s.kq=[{id:b.id,hang:b.hang,phut:b.phut,dat:b.dat,de:b.de,tl:b.tl,giay:Math.max(0,Math.min(limit,Math.round(used))),het:used>=limit}].concat(s.kq.filter(r=>r.id!==b.id)).slice(0,KEEP);
     s.bai=null;
   });
-  return store.kq[0]?"ket-qua-"+store.kq[0].id:"thi";
+  return store.kq.some(r=>r.id===id)?"ket-qua-"+id:"thi";
 }
 let warned=0;
 function tick(){
   const b=store.bai;if(!b)return;
   const left=remain(b);
   if(!left){
-    const was=page,to=finish();
+    const was=page,to=finish(b.id);
     if(was==="dang-thi"){swap(to);$("live").textContent="Hết giờ. Bài đã được nộp."}
     else if(was===""||was==="thi"||was==="hang")route();
     return;
@@ -359,7 +362,7 @@ function tick(){
 }
 function viewTest(){
   const b=store.bai,n=b.de.length;
-  if(!remain(b)){swap(finish());return}
+  if(!remain(b)){swap(finish(b.id));return}
   app.innerHTML=`<div class="testing"><div class="bar"><div><span class="clock" data-clock role="timer" aria-label="Thời gian còn lại">${mmss(remain(b))}</span><small class="num" id="cnt"></small></div><button class="pri" id="hand">Nộp bài</button></div>
   <div class="two" id="two"><div class="mainq"><article class="q" id="q"></article></div>
   <aside class="side" aria-label="Danh sách câu"><h2>Các câu trong đề</h2><p class="soft" style="margin-bottom:6px">Nền xanh, dấu ●: đã trả lời. Viền đứt: còn trống.</p><div class="grid" id="grid"></div></aside></div>
@@ -393,7 +396,7 @@ function viewTest(){
   $("hand").onclick=()=>{
     if(!mine()){lost();return}
     const open=store.bai.tl.map((a,i)=>a?0:i+1).filter(Boolean);
-    ask(open.length?`Còn ${open.length} câu chưa trả lời`:"Nộp bài?",open.length?`Câu ${open.slice(0,12).join(", ")}${open.length>12?" và các câu khác":""}. Câu bỏ trống không được tính là đúng.`:`Bạn đã trả lời đủ ${n} câu. Nộp rồi thì không sửa được nữa.`,"Làm tiếp","Nộp bài",()=>{if(mine())swap(finish());else lost()});
+    ask(open.length?`Còn ${open.length} câu chưa trả lời`:"Nộp bài?",open.length?`Câu ${open.slice(0,12).join(", ")}${open.length>12?" và các câu khác":""}. Câu bỏ trống không được tính là đúng.`:`Bạn đã trả lời đủ ${n} câu. Nộp rồi thì không sửa được nữa.`,"Làm tiếp","Nộp bài",()=>{if(mine())swap(finish(b.id));else lost()});
   };
   wireDock(move);keys={pick,move};paint();tick();
 }

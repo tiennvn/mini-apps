@@ -7,7 +7,7 @@ Trang web giúp người mới bắt đầu ôn phần lý thuyết sát hạch 
 Đây không phải trang chính thức của Cục Cảnh sát giao thông. Khi có khác biệt, văn bản chính thức quyết định.
 
 ## Có gì trong trang
-- **Học:** hướng dẫn năm bước (bộ đề, cấu trúc đề, cách học, điểm cần lưu ý, thời điểm áp dụng), rồi học từng chủ đề, chấm ngay từng câu.
+- **Học:** hướng dẫn năm bước (bộ đề, cấu trúc đề, cách học, điểm cần lưu ý, thời điểm áp dụng), rồi học từng chủ đề, chấm ngay từng câu. Câu sai cần làm lại được đánh dấu ↻ cho tới khi trả lời lại.
 - **Thi thử:** đề ngẫu nhiên với số câu, thời gian và mức đạt áp dụng từ 01/03/2027. Hết giờ thì bài tự nộp. Tải lại trang không mất bài, đồng hồ vẫn chạy.
 - **Kết quả:** đạt hay chưa, theo từng chủ đề và từng câu, lọc được câu sai và câu bỏ trống. Giữ 10 bài gần nhất.
 
@@ -33,7 +33,8 @@ Thay `du-lieu/cau-hoi.js` và các hình `hinh/qNNN.webp` (NNN là số câu, ba
 
 - `dung` là số của ý đúng, đếm từ 1. `bo` là các bộ có câu này, khớp với `bo` của hạng trong `quy-che.js`. `hinh` là chiều rộng và chiều cao của hình, bỏ đi nếu câu không có hình.
 - Phải đổi `phienBan` ở đầu file: tiến độ và kết quả lưu theo bộ cũ sẽ được bỏ, vì số câu không còn chỉ cùng nội dung. Đổi cả `ngayDuLieu`.
-- Xem lại `giai-thich.js`, vì file này cũng theo số câu.
+- Xem lại các chỗ cũng theo số câu: `giai-thich.js`, và `loaiCau` trong `quy-che.js` (số của câu nói về loại xe của hạng).
+- Sửa `newBank()` trong `app.js` và `thayDoi` trong `quy-che.js`, vì trang đang ghi là chưa tìm thấy bộ câu hỏi mới.
 
 ### Thay quy chế
 Sửa dòng của hạng trong `du-lieu/quy-che.js`: `cau`, `phut`, `dat`, `phanBo`. Tổng `cau` trong `phanBo` phải bằng `cau` của hạng. `"tu":[3,4]` nghĩa là lấy chung từ chủ đề 3 và 4. Khi có cách chia chính thức, sửa `phanBo` và đổi `phanBoChinhThuc` thành `true`; các dòng nói "ước tính" trên trang tự mất.
