@@ -44,6 +44,8 @@ const passed=r=>countRight(r)>=r.dat;
 
 // ===== LƯU TRỮ: thiếu, hỏng, đầy hoặc bị chặn thì trang vẫn chạy =====
 let saveFailed=false;
+let seen="";                // bản đã lưu mà màn hình đang dựa vào, xem sync()
+const read=()=>{try{return localStorage.getItem(KEY)}catch(e){saveFailed=true;return null}};
 function cleanPaper(r){
   r=obj(r);
   const ok=int(r.id,1,1e15)&&CLASS[r.hang]&&int(r.phut,1,600)&&Array.isArray(r.de)&&r.de.length>0&&r.de.length<=600&&int(r.dat,1,r.de.length)&&
@@ -54,7 +56,7 @@ function cleanPaper(r){
 function load(){
   const s={bo:BANK.phienBan,hang:null,tour:{},hoc:{},lai:{},vt:{},bai:null,kq:[]};
   let raw={};
-  try{const text=localStorage.getItem(KEY);try{raw=obj(JSON.parse(text))}catch(e){}}catch(e){saveFailed=true}
+  try{raw=obj(JSON.parse(read()))}catch(e){}
   if(typeof raw.hang==="string"&&Object.keys(CLASS).includes(raw.hang))s.hang=raw.hang;
   if(raw.bo!==s.bo)return s; // tiến độ của một bộ câu hỏi khác: số câu không còn chỉ cùng nội dung
   Object.keys(CLASS).forEach(h=>{if(obj(raw.tour)[h]===true)s.tour[h]=true});
@@ -67,12 +69,26 @@ function load(){
   return s;
 }
 let store=BANK&&RULES?load():null;
+if(store)seen=read();
 // Đọc lại bản mới nhất trước khi sửa, để hai thẻ cùng mở không ghi đè lên nhau.
 function change(fn){
+  const same=saveFailed||read()===seen;
   if(!saveFailed){const fresh=load();if(!saveFailed)store=fresh}
   fn(store);
-  try{localStorage.setItem(KEY,JSON.stringify(store));saveFailed=false}catch(e){saveFailed=true}
+  try{const text=JSON.stringify(store);localStorage.setItem(KEY,text);saveFailed=false;seen=same?text:""}catch(e){saveFailed=true} // "": lần sync() tới sẽ vẽ lại
   showSaveNote();
+}
+// Hai thẻ cùng mở: trang chỉ làm việc với dữ liệu mà nó đang hiện. Hàm này chạy trước mỗi lần bấm, mỗi phím, mỗi nhịp đồng hồ
+// và khi thẻ khác vừa lưu. Nếu bản đã lưu khác bản đang hiện thì vẽ lại và trả về true: thao tác đó bỏ qua, người dùng bấm lại trên màn hình mới.
+function sync(){
+  if(saveFailed)return false;
+  const text=read();if(saveFailed||text===seen)return false;
+  const hang=store.hang;store=load();seen=text;
+  if(page==="ket-qua"||(page==="huong-dan"||page==="nguon")&&store.hang===hang){showClass();return false} // không hiện gì có thể đã đổi
+  if(page==="dang-thi"){if(!store.bai||store.bai.id!==testId){swap(after(testId));return true}}
+  else if(page!=="cau"||store.hang!==hang){quiet=true;route();quiet=false;return true}
+  if($("askT"))closeOver(true); // câu hỏi trong hộp dựa trên số liệu cũ
+  showClass();refresh();return true;
 }
 function showSaveNote(){
   const old=$("nosave");
@@ -81,7 +97,9 @@ function showSaveNote(){
 }
 
 // ===== CHUYỂN TRANG bằng phần # của địa chỉ, nên nút Quay lại của trình duyệt dùng được =====
-let page="",started=false;
+// refresh: vẽ lại câu đang mở; testId: bài thi đang hiện; quiet: vẽ lại mà không cuộn và không đổi ô đang chọn
+let page="",started=false,refresh=null,testId=0,quiet=false;
+function showClass(){const b=$("cls");b.hidden=!store.hang;if(store.hang)b.innerHTML="Hạng <b>"+esc(store.hang)+"</b><span class=\"sr\">, bấm để đổi hạng</span>"}
 const goTo=h=>{if(location.hash.slice(1)===h)route();else location.hash=h};
 const swap=h=>{if(location.hash.slice(1)===h)route();else location.replace("#"+h)};
 const cls=()=>CLASS[store.hang];
@@ -100,12 +118,12 @@ function route(){
   else if(h==="nguon"){page=h;viewSource()}
   else if(h){swap("");return}
   else {page="";viewHome()}
-  const badge=$("cls");badge.hidden=!store.hang;if(store.hang)badge.innerHTML="Hạng <b>"+esc(store.hang)+"</b><span class=\"sr\">, bấm để đổi hạng</span>";
+  showClass();
   showSaveNote();
-  scrollTo(0,0);
+  if(!quiet)scrollTo(0,0);
   const t=app.querySelector("h1");
   document.title=(page&&t?(page==="cau"?"Câu "+h.slice(4):page==="dang-thi"?"Đang thi":t.textContent)+" · ":"")+"Ôn thi lý thuyết lái xe";
-  if(started&&t)t.focus({preventScroll:true});
+  if(started&&t&&!quiet)t.focus({preventScroll:true});
   started=true;
 }
 
@@ -255,13 +273,13 @@ function tourSteps(h){
   ];
 }
 function viewTour(n){
-  const steps=tourSteps(cls());
+  const h=cls(),steps=tourSteps(h);
   if(!steps[n-1]){swap("huong-dan-1");return}
   const [title,html]=steps[n-1],last=n===steps.length;
   app.innerHTML=`<div class="mainq"><div class="qtop"><span class="tag">Hướng dẫn, bước ${n}/${steps.length}</span><a class="btn" href="#hoc" id="skip">${last?"Đóng":"Bỏ qua"}</a></div>
   <article class="box stack"><h1 tabindex="-1">${title}</h1>${html}</article></div>
   <nav class="dock" aria-label="Các bước hướng dẫn" style="grid-template-columns:repeat(2,minmax(0,1fr))">${n>1?`<a class="btn" href="#huong-dan-${n-1}">← Trước</a>`:"<span></span>"}<a class="btn pri" id="tourNext" href="#${last?"hoc":"huong-dan-"+(n+1)}">${last?"Bắt đầu học":"Tiếp →"}</a></nav>`;
-  const seen=()=>change(s=>{s.tour[s.hang]=true});
+  const seen=()=>change(s=>{s.tour[h.ma]=true});
   $("skip").onclick=seen;if(last)$("tourNext").onclick=seen;
 }
 
@@ -304,17 +322,17 @@ function viewStudy(q){
     // Đi tới câu cần làm lại kế tiếp, tính từ câu đang xem và quay vòng về đầu chủ đề.
     const nextAgain=()=>{const x=list.slice(at+1).concat(list.slice(0,at+1)).find(y=>store.lai[y.so]);if(x)swap("cau-"+x.so)};
     $("after").innerHTML=a?why(q,a,false)+`<div class="row" style="margin-top:9px"><button id="again">Làm lại câu này</button>${p.again?`<button id="nextAgain">Câu cần làm lại tiếp theo (${p.again})</button>`:""}</div>`:"";
-    if(a)$("again").onclick=()=>{change(s=>{delete s.hoc[q.so];if(!isRight(q.so,a))s.lai[q.so]=true});paint();app.querySelector("h1").focus({preventScroll:true})};
+    if(a)$("again").onclick=()=>{change(s=>{const c=s.hoc[q.so];delete s.hoc[q.so];if(c&&!isRight(q.so,c))s.lai[q.so]=true});paint();app.querySelector("h1").focus({preventScroll:true})};
     if($("nextAgain"))$("nextAgain").onclick=nextAgain;
     $("grid").innerHTML=list.map(x=>{const c=store.hoc[x.so],r=c&&isRight(x.so,c),l=store.lai[x.so];return `<button data-so="${x.so}" class="${l?"again":!c?"open":r?"right":"wrong"}"${x===q?' aria-current="true"':""} aria-label="Câu ${x.so}, ${l?"cần làm lại":!c?"chưa làm":r?"đúng":"sai"}">${x.so}<small>${l?"↻":!c?"&nbsp;":r?"✓":"✗"}</small></button>`}).join("");
     $("grid").querySelectorAll("button").forEach(b=>{b.onclick=()=>swap("cau-"+b.dataset.so)});
     $("redo").innerHTML=(p.wrong+p.again?`<button id="redoWrong">Làm lại các câu sai (${p.wrong+p.again})</button>`:"")+(p.done+p.again?'<button id="redoAll">Học lại chủ đề từ đầu</button>':"");
     if(p.wrong+p.again)$("redoWrong").onclick=()=>{change(s=>list.forEach(x=>{const c=s.hoc[x.so];if(c&&!isRight(x.so,c)){delete s.hoc[x.so];s.lai[x.so]=true}}));nextAgain()};
-    if(p.done+p.again)$("redoAll").onclick=()=>ask("Học lại từ đầu?",`Xóa ${p.done} câu đã làm của chủ đề này. Các chủ đề khác và kết quả thi giữ nguyên.`,"Giữ lại","Xóa và học lại",()=>{change(s=>list.forEach(x=>{delete s.hoc[x.so];delete s.lai[x.so]}));swap("cau-"+list[0].so)});
+    if(p.done+p.again)$("redoAll").onclick=()=>ask("Học lại từ đầu?",`Xóa kết quả của ${p.done+p.again} câu trong chủ đề này. Các chủ đề khác và kết quả thi giữ nguyên.`,"Giữ lại","Xóa và học lại",()=>{change(s=>list.forEach(x=>{delete s.hoc[x.so];delete s.lai[x.so]}));swap("cau-"+list[0].so)});
     if(fresh){const b=$("opts").querySelector(`[data-n="${a}"]`);b.focus({preventScroll:true});const r=$("after").getBoundingClientRect(),low=innerHeight-90;if(r.bottom>low)scrollBy(0,Math.min(r.bottom-low,Math.max(0,b.getBoundingClientRect().top-10)))}
   };
-  const pick=n=>{if(store.hoc[q.so]||n>q.y.length)return;change(s=>{s.hoc[q.so]=n;delete s.lai[q.so]});paint(true)};
-  wireDock(move);keys={pick,move};paint();showHere();
+  const pick=n=>{if(store.hoc[q.so]||n>q.y.length)return;change(s=>{if(!s.hoc[q.so]){s.hoc[q.so]=n;delete s.lai[q.so]}});paint(true)}; // thẻ khác đã trả lời thì hiện câu trả lời đó
+  wireDock(move);keys={pick,move};refresh=()=>paint();paint();showHere();
 }
 
 // ===== THI THỬ =====
@@ -335,6 +353,7 @@ function viewExam(){
   };
   if($("drop"))$("drop").onclick=()=>ask("Bỏ bài đang làm?","Bài này sẽ bị xóa, không chấm điểm và không lưu kết quả.","Giữ lại","Bỏ bài",()=>{change(s=>{if(s.bai&&s.bai.id===b.id)s.bai=null});route()});
 }
+const after=id=>store.kq.some(r=>r.id===id)?"ket-qua-"+id:"thi"; // nơi đến khi một bài đã nộp hoặc bị bỏ
 // Nộp đúng bài mà trang đang giữ: thẻ khác có thể đã nộp bài này và mở một bài mới.
 function finish(id){
   change(s=>{
@@ -343,11 +362,12 @@ function finish(id){
     s.kq=[{id:b.id,hang:b.hang,phut:b.phut,dat:b.dat,de:b.de,tl:b.tl,giay:Math.max(0,Math.min(limit,Math.round(used))),het:used>=limit}].concat(s.kq.filter(r=>r.id!==b.id)).slice(0,KEEP);
     s.bai=null;
   });
-  return store.kq.some(r=>r.id===id)?"ket-qua-"+id:"thi";
+  return after(id);
 }
 let warned=0;
 function tick(){
-  const b=store.bai;if(!b)return;
+  sync();
+  const b=store.bai;if(!b||page==="dang-thi"&&b.id!==testId)return;
   const left=remain(b);
   if(!left){
     const was=page,to=finish(b.id);
@@ -367,38 +387,40 @@ function viewTest(){
   <div class="two" id="two"><div class="mainq"><article class="q" id="q"></article></div>
   <aside class="side" aria-label="Danh sách câu"><h2>Các câu trong đề</h2><p class="soft" style="margin-bottom:6px">Nền xanh, dấu ●: đã trả lời. Viền đứt: còn trống.</p><div class="grid" id="grid"></div></aside></div>
   ${dock(true,true,"Danh sách")}</div>`;
+  let at=b.o;testId=b.id; // at: câu đang hiện ở thẻ này; thẻ khác có thể đang ở câu khác, nên b.o chỉ dùng để mở lại
   const mine=()=>store.bai&&store.bai.id===b.id;
-  const lost=()=>swap(store.kq.some(r=>r.id===b.id)?"ket-qua-"+b.id:"thi"); // bài đã nộp hoặc bỏ ở thẻ khác
+  const lost=()=>swap(after(b.id));
   const paintGrid=()=>{const r=store.bai;
     $("cnt").textContent=`Đã trả lời ${r.tl.filter(Boolean).length}/${n}`;
-    $("grid").innerHTML=r.tl.map((a,i)=>`<button data-i="${i}" class="${a?"did":"open"}"${i===r.o?' aria-current="true"':""} aria-label="Câu ${i+1}, ${a?"đã trả lời":"còn trống"}">${i+1}<small>${a?"●":"&nbsp;"}</small></button>`).join("");
+    $("grid").innerHTML=r.tl.map((a,i)=>`<button data-i="${i}" class="${a?"did":"open"}"${i===at?' aria-current="true"':""} aria-label="Câu ${i+1}, ${a?"đã trả lời":"còn trống"}">${i+1}<small>${a?"●":"&nbsp;"}</small></button>`).join("");
     $("grid").querySelectorAll("button").forEach(x=>{x.onclick=()=>jump(+x.dataset.i)});
   };
-  const paintOpts=()=>{const r=store.bai,q=Q[r.de[r.o]];$("opts").innerHTML=options(q,r.tl[r.o],"ask");$("opts").querySelectorAll("[data-n]").forEach(x=>{x.onclick=()=>pick(+x.dataset.n)})};
-  const paint=()=>{const r=store.bai,q=Q[r.de[r.o]];
-    $("q").innerHTML=`<h1 class="ask" tabindex="-1"><span class="no">Câu ${r.o+1}/${n}</span>${esc(q.hoi)}</h1>${picture(q)}<div id="opts"></div>`;
-    $("prev").setAttribute("aria-disabled",r.o===0);$("next").setAttribute("aria-disabled",r.o===n-1);
+  const paintOpts=()=>{const r=store.bai,q=Q[r.de[at]];$("opts").innerHTML=options(q,r.tl[at],"ask");$("opts").querySelectorAll("[data-n]").forEach(x=>{x.onclick=()=>pick(+x.dataset.n)})};
+  const paint=()=>{const q=Q[store.bai.de[at]];
+    $("q").innerHTML=`<h1 class="ask" tabindex="-1"><span class="no">Câu ${at+1}/${n}</span>${esc(q.hoi)}</h1>${picture(q)}<div id="opts"></div>`;
+    $("prev").setAttribute("aria-disabled",at===0);$("next").setAttribute("aria-disabled",at===n-1);
     paintOpts();paintGrid();showHere();
   };
   const jump=i=>{
     if(i<0||i>=n)return;if(!remain(b)){tick();return}
     change(s=>{if(s.bai&&s.bai.id===b.id)s.bai.o=i});if(!mine()){lost();return}
+    at=i;
     $("two").classList.remove("list");$("list").setAttribute("aria-expanded","false");$("list").textContent="Danh sách";
     paint();scrollTo(0,0);app.querySelector("h1").focus({preventScroll:true});
   };
   const pick=a=>{
-    const r=store.bai;if(!r)return lost();if(!remain(b)){tick();return}
-    const o=r.o;if(a>Q[r.de[o]].y.length)return;
-    change(s=>{if(s.bai&&s.bai.id===b.id){s.bai.tl[o]=a;s.bai.o=o}});if(!mine()){lost();return}
+    if(!mine()){lost();return}if(!remain(b)){tick();return}
+    if(a>Q[b.de[at]].y.length)return;
+    change(s=>{if(s.bai&&s.bai.id===b.id){s.bai.tl[at]=a;s.bai.o=at}});if(!mine()){lost();return}
     paintOpts();paintGrid();$("opts").querySelector(`[data-n="${a}"]`).focus({preventScroll:true});
   };
-  const move=d=>jump(store.bai?store.bai.o+d:0);
+  const move=d=>jump(at+d);
   $("hand").onclick=()=>{
     if(!mine()){lost();return}
     const open=store.bai.tl.map((a,i)=>a?0:i+1).filter(Boolean);
     ask(open.length?`Còn ${open.length} câu chưa trả lời`:"Nộp bài?",open.length?`Câu ${open.slice(0,12).join(", ")}${open.length>12?" và các câu khác":""}. Câu bỏ trống không được tính là đúng.`:`Bạn đã trả lời đủ ${n} câu. Nộp rồi thì không sửa được nữa.`,"Làm tiếp","Nộp bài",()=>{if(mine())swap(finish(b.id));else lost()});
   };
-  wireDock(move);keys={pick,move};paint();tick();
+  wireDock(move);keys={pick,move};refresh=()=>{paintOpts();paintGrid()};paint();tick();
 }
 
 // ===== KẾT QUẢ =====
@@ -451,13 +473,8 @@ if(!store)app.innerHTML='<p class="note">Không tải được dữ liệu câu 
 else{
   $("foot").innerHTML=`<p>Câu hỏi: bộ ${BANK.cauHoi.length} câu của Cục Cảnh sát giao thông, dữ liệu ngày ${day(BANK.ngayDuLieu)}. Cấu trúc đề: ${esc(RULES.vanBan)}, áp dụng từ ${day(RULES.apDungTu)}. Văn bản chính thức quyết định. Đây không phải trang chính thức của Cục Cảnh sát giao thông.</p><a href="#nguon">Nguồn và thời điểm áp dụng</a>`;
   addEventListener("hashchange",route);
-  addEventListener("storage",e=>{ // thẻ khác vừa lưu
-    if(saveFailed||e.key!==KEY&&e.key!==null)return;
-    const id=store.bai&&store.bai.id;store=load();
-    if((store.bai&&store.bai.id)===id)return;
-    if(page==="dang-thi"&&store.kq.some(r=>r.id===id))swap("ket-qua-"+id); // bài vừa được nộp ở thẻ kia
-    else if(page==="dang-thi"||page==="thi"||page==="")route();
-  });
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
+  addEventListener("storage",sync);
+  ["click","keydown"].forEach(k=>addEventListener(k,e=>{if(sync()){e.preventDefault();e.stopImmediatePropagation()}},true));
+  addEventListener("pageshow",tick);document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
   route();tick();setInterval(tick,500); // route trước: bài hết giờ khi trang đóng thì mở thẳng kết quả
 }
