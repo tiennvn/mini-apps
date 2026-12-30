@@ -17,6 +17,6 @@ Trang web giúp bé khoảng 7–8 tuổi hiểu phép nhân và học bảng nh
 `4 × 3` đọc là "4 được lấy 3 lần", bằng 4 + 4 + 4. Bảng nhân 4 là `4 × 1` đến `4 × 10`. Mọi hình, phép cộng và câu chữ trong trang đều theo quy ước này: số màu cam là số trong mỗi nhóm, số màu xanh là số lần lấy.
 
 ## Tùy chỉnh
-Sửa `DEFAULTS` ở đầu phần `<script>` trong `index.html` để đổi số câu và số phút mặc định. Khi bố mẹ hoặc bé đổi trên màn hình chuẩn bị, trang nhớ lựa chọn đó.
+Sửa `DEFAULTS` ở đầu phần `<script>` trong `index.html` để đổi số câu và số phút mặc định. Chỉ dùng số có trong danh sách `COUNTS` và `MINUTES` ngay bên dưới; muốn số khác thì thêm vào danh sách đó theo thứ tự tăng dần. Khi bố mẹ hoặc bé đổi trên màn hình chuẩn bị, trang nhớ lựa chọn đó. Trình duyệt đã lưu tiến độ hoặc cài đặt thì giữ cài đặt cũ, không theo mặc định mới.
 
 Cài đặt và kết quả chỉ lưu trong trình duyệt đang dùng (khóa `bangcuuchuong`), không gửi đi đâu.

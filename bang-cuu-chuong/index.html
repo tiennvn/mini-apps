@@ -220,7 +220,6 @@ function load(){
 }
 let store=load(),saveFailed=false;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(store));saveFailed=false}catch(e){saveFailed=true}}
-addEventListener("storage",e=>{if(e.key===KEY||e.key===null)store=load()});
 const better=(a,b)=>!b||a.ok/a.total>b.ok/b.total||(a.ok/a.total===b.ok/b.total&&(a.total>b.total||(a.total===b.total&&a.secs<b.secs)));
 const passed=key=>{const r=store.res[key];return !!r&&r.best.ok/r.best.total>=PASS};
 
